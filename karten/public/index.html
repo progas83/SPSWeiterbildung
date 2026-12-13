@@ -316,6 +316,7 @@ function scoreCloze(input, cz){
   if (!x) return {pts: -1, why: "Ответа нет."};
   if (x === a) return {pts: 1, why: "Точно!"};
   const xl = x.toLowerCase(), al = a.toLowerCase();
+  if (cz.alt.some(v => v === x && v.toLowerCase() === al)) return {pts: 1, why: "Точно! Так тоже правильно."};
   if (xl === al) return {pts: 0.5, why: "Слово верное, но ошибка в написании (заглавная/строчная буква)."};
   if (cz.alt.some(v => v.toLowerCase() === xl)) return {pts: 0, why: "Подходит по смыслу, но спрятано было другое слово."};
   const maxd = al.length >= 8 ? 2 : 1;
