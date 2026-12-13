@@ -81,6 +81,17 @@ def split_ru(ru):
                 ex.append(p)
         else:
             keep.append(p)
+    NOTES = {"отделяемый": "trennbar", "неотделяемый": "untrennbar", "возвратный": "reflexiv"}
+    kept = []
+    for x in keep:
+        xl = x.lower()
+        if re.match(r"(не)?отделяем|возвратн|устойчив|глагольн|пассив|формальн|разговорн", xl):
+            for k, v in NOTES.items():
+                if xl.startswith(k) and v not in gram:
+                    gram.append(v)
+            continue
+        kept.append(x)
+    keep = kept
     ru = "; ".join(x for x in keep if x)
     ru = re.sub(r"\s*\[[^\]]*\]", "", ru)
     ru = re.sub(r"\s{2,}", " ", ru).strip(" ;,—–-.")
@@ -112,8 +123,12 @@ def parse_line(line):
     ru, g2, ex = split_ru(ru)
     gram += g2
     # grammar in parentheses inside the German part: "wahrnehmen (nimmt wahr, nahm wahr, hat wahrgenommen)"
-    m = re.search(r"\s*\(([^()]*)\)\s*$", de)
     head = de
+    mi = re.search(r"\s*\[([^\]]+)\]\s*$", head)
+    if mi:  # "festlegen [ˈfɛstˌleːɡn̩] – …": IPA written without separator
+        ipa = ipa or mi.group(1)
+        head = head[: mi.start()].rstrip()
+    m = re.search(r"\s*\(([^()]*)\)\s*$", head)
     while m:
         gram.insert(0, m.group(1).strip())
         head = head[: m.start()].rstrip()
