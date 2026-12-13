@@ -60,6 +60,14 @@ def split_ru(ru):
     def take(m):
         inner = m.group(1).strip()
         if not LAT.search(inner):
+            il = inner.lower()
+            if re.match(r"(не)?отделяем|возвратн|сравнительн", il):
+                for k, v in (("неотделяем", "untrennbar"), ("отделяем", "trennbar"), ("возвратн", "reflexiv")):
+                    if il.startswith(k):
+                        if v not in gram:
+                            gram.append(v)
+                        break
+                return ""
             return m.group(0)
         if CYR.search(inner) or re.search(GRAM_WORDS, inner) or "+" in inner \
                 or re.search(r"\b(hat|ist)\s+\w+", inner):
