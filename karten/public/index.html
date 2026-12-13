@@ -70,6 +70,21 @@ button:focus-visible,a:focus-visible{outline:3px solid #fff;outline-offset:2px}
 .zres{margin:12px 0 0;font-size:16px}
 .zres b.p{color:#1b7f4b}.zres b.m{color:var(--red)}.zres b.z{color:#b7791f}
 .zbtns{display:flex;gap:8px;flex-wrap:wrap;margin-top:12px}
+.nw{display:flex;flex-direction:column;gap:10px}
+.nw label{display:flex;flex-direction:column;gap:4px;font-size:14px;color:var(--mute)}
+.nw input,.nw select,.nw textarea{font:500 17px "IBM Plex Sans",sans-serif;padding:10px 12px;border-radius:8px;border:1px solid var(--rule);background:var(--card);color:var(--ink);width:100%}
+.nw textarea{min-height:64px;resize:vertical}
+.nw .row{display:grid;grid-template-columns:110px 1fr;gap:8px}
+.nw .row2{display:grid;grid-template-columns:1fr 1fr;gap:8px}
+@media(max-width:480px){.nw .row2{grid-template-columns:1fr}}
+.nw .btns{display:flex;gap:8px;flex-wrap:wrap}
+.nw .sec{background:rgba(0,0,0,.08);color:inherit}
+.nwmsg{font-size:15px;margin:2px 0}.nwmsg.warn{color:#b7791f}.nwmsg.err{color:var(--red)}.nwmsg.ok{color:#1b7f4b}
+.mine{list-style:none;margin:0;padding:0}
+.mine li{display:flex;gap:8px;align-items:center;justify-content:space-between;padding:8px 0;border-bottom:1px solid var(--rule)}
+.mine li div{overflow-wrap:anywhere}.mine li small{color:var(--mute);display:block}
+.mine button{min-height:38px;padding:0 10px;font-size:14px;background:rgba(0,0,0,.08);color:inherit}
+.mine button.del2{background:var(--red);color:#fff}
 .login{max-width:360px;margin:40px auto;display:flex;flex-direction:column;gap:10px}
 .login input{font:500 18px "IBM Plex Sans",sans-serif;padding:12px 14px;border-radius:10px;border:2px solid transparent;background:var(--card);color:var(--ink)}
 .login p{color:#c9d6ea;margin:0}
@@ -79,7 +94,7 @@ button:focus-visible,a:focus-visible{outline:3px solid #fff;outline-offset:2px}
 <div class="wrap">
   <h1>Wortkarten</h1>
   <div class="tabs" role="tablist" id="tabs"></div>
-  <div class="tabs modes" role="tablist">
+  <div class="tabs modes" role="tablist" id="modes">
     <button class="tab" role="tab" id="m-cards" data-m="cards">🃏 Карточки</button>
     <button class="tab" role="tab" id="m-cloze" data-m="cloze">✍️ Вставь слово</button>
   </div>
@@ -105,6 +120,36 @@ button:focus-visible,a:focus-visible{outline:3px solid #fff;outline-offset:2px}
   <div class="conj" id="conj" hidden></div>
   <p class="hint" id="cardhint">Нажми на карточку или пробел, чтобы перевернуть. Клавиши: 1 = не знал, 2 = знал, K = спряжение.</p>
   </section>
+  <section id="v-new" hidden>
+    <div class="card nw" style="background-image:none">
+      <label for="nIn">Слово или фраза по-немецки (существительное можно с артиклем)
+        <input id="nIn" autocomplete="off" autocapitalize="off" spellcheck="false" placeholder="напр. die Entscheidung, sich verlassen auf">
+      </label>
+      <div class="btns"><button id="nSug" type="button">Подсказать</button><button id="nClr" type="button" class="sec">Очистить</button></div>
+      <p class="nwmsg" id="nMsg" aria-live="polite"></p>
+      <div id="nForm" class="nw" hidden>
+        <div class="row">
+          <label for="nArt">Артикль<select id="nArt"><option value="">—</option><option>der</option><option>die</option><option>das</option></select></label>
+          <label for="nW">Слово (без артикля)<input id="nW" autocomplete="off" spellcheck="false"></label>
+        </div>
+        <div class="row2">
+          <label for="nPl">Plural<input id="nPl" autocomplete="off" spellcheck="false"></label>
+          <label for="nG">Грамматика (необязательно)<input id="nG" autocomplete="off" spellcheck="false" placeholder="напр. + Akk, hat gewusst"></label>
+        </div>
+        <label for="nT">Перевод (только по-русски)<input id="nT" autocomplete="off"></label>
+        <label for="nEx">Пример<textarea id="nEx" spellcheck="false"></textarea></label>
+        <div class="row2">
+          <label for="nCs">Предложение для «Вставь слово» (с ___)<input id="nCs" autocomplete="off" spellcheck="false"></label>
+          <label for="nCa">Ответ на месте ___<input id="nCa" autocomplete="off" spellcheck="false"></label>
+        </div>
+        <div class="conj" id="nConj" hidden></div>
+        <div class="btns"><button id="nSave" type="button">Сохранить в «Мои слова»</button><button id="nCancel" type="button" class="sec" hidden>Отменить правку</button></div>
+      </div>
+    </div>
+    <h2 style="color:#fff;font:600 20px 'IBM Plex Sans',sans-serif;margin:24px 0 8px" id="nListH">Мои слова</h2>
+    <div class="card" style="background-image:none;padding:8px 16px 8px 44px"><ul class="mine" id="nList"></ul></div>
+    <p class="hint">Артикль, Plural и спряжение берутся из словаря и правил, перевод и пример предлагает Cloudflare Workers AI. Всё можно поправить перед сохранением. Слова хранятся в базе Cloudflare D1.</p>
+  </section>
   <p class="sync" id="sync"></p>
 </div>
 <script>
@@ -125,7 +170,7 @@ rev.value = ls.get("wk-dir", "mix"); lim.value = String(ls.get("wk-lim", 20));
 rev.addEventListener("change", () => { ls.set("wk-dir", rev.value); startRound(false); });
 lim.addEventListener("change", () => { ls.set("wk-lim", Number(lim.value)); startRound(false); });
 
-let sets = [], setId = null, cards = [], prog = {}, queue = [], cur = null, res = new Map(), done = 0;
+let view = "set", sets = [], setId = null, cards = [], prog = {}, queue = [], cur = null, res = new Map(), done = 0;
 
 /* ---------- progress storage: localStorage first, Cloudflare D1 via /api ---------- */
 const pKey = () => "wk-prog-" + setId, qKey = () => "wk-pending-" + setId;
@@ -172,9 +217,10 @@ function showLogin(){
 async function init(){
   const r = await fetch("/sets/index.json", {cache: "no-store"});
   if (r.status === 401) return showLogin();
-  sets = await r.json();
+  sets = (await r.json()).filter(s => s.id !== "mine").concat([{id: "mine", title: "Мои слова", src: "/api/words"}]);
   const tabs = $("tabs");
   tabs.innerHTML = sets.map(s => '<button class="tab" role="tab" data-id="' + esc(s.id) + '">' + esc(s.title) + '</button>').join("") +
+    '<button class="tab" role="tab" data-id="neu">＋ Новое слово</button>' +
     '<a class="tab" href="' + PROF_URL + '" target="_blank" rel="noopener">Профлексика ↗</a>';
   tabs.querySelectorAll("button").forEach(b => b.addEventListener("click", () => { location.hash = b.dataset.id; }));
   addEventListener("hashchange", openFromHash);
@@ -182,16 +228,26 @@ async function init(){
 }
 function openFromHash(){
   const id = decodeURIComponent(location.hash.slice(1));
-  openSet((sets.find(s => s.id === id) || sets[sets.length - 1]).id);
+  if (id === "neu") return openNew();
+  view = "set"; $("v-new").hidden = true; $("modes").hidden = false;
+  $("v-cards").hidden = mode !== "cards"; $("v-cloze").hidden = mode !== "cloze";
+  openSet((sets.find(s => s.id === id) || sets[0]).id);
 }
 async function openSet(id){
   setId = id;
   $("tabs").querySelectorAll("button").forEach(b => b.setAttribute("aria-selected", b.dataset.id === id));
   train.innerHTML = '<div class="card empty"><span class="dots">Загружаю карточки</span></div>';
   tools.hidden = acts.hidden = conj.hidden = true;
-  const r = await fetch("/sets/" + encodeURIComponent(id) + ".json");
+  const src = (sets.find(s => s.id === id) || {}).src || "/sets/" + encodeURIComponent(id) + ".json";
+  const r = await fetch(src, {cache: id === "mine" ? "no-store" : "default"});
   if (r.status === 401) return showLogin();
   cards = (await r.json()).cards;
+  if (setId !== id) return;
+  if (!cards.length) {
+    train.innerHTML = '<div class="msg">Здесь пока нет слов.<br><button id="goNew">＋ Добавить слово</button></div>';
+    $("goNew").addEventListener("click", () => { location.hash = "neu"; });
+    cnt.textContent = "0 карточек"; setMode(mode); return;
+  }
   prog = ls.get(pKey(), {});
   if (await pull() === false) return;
   push();
@@ -293,7 +349,7 @@ $("bYes").addEventListener("click", () => grade(true));
 bConj.addEventListener("click", toggleConj);
 $("bSay").addEventListener("click", say);
 addEventListener("keydown", e => {
-  if (mode !== "cards" || e.target.tagName === "INPUT" || e.target.tagName === "SELECT") return;
+  if (view !== "set" || mode !== "cards" || /^(INPUT|SELECT|TEXTAREA)$/.test(e.target.tagName)) return;
   if (e.key === " " || (e.key === "Enter" && e.target.tagName !== "BUTTON")) { e.preventDefault(); flip(); }
   else if (!acts.hidden && e.key === "1") grade(false);
   else if (!acts.hidden && e.key === "2") grade(true);
@@ -325,6 +381,7 @@ function scoreCloze(input, cz){
 }
 function setMode(m){
   mode = m; ls.set("wk-mode", m);
+  if (view !== "set") return;
   $("m-cards").setAttribute("aria-selected", m === "cards"); $("m-cloze").setAttribute("aria-selected", m === "cloze");
   $("v-cards").hidden = m !== "cards"; $("v-cloze").hidden = m !== "cloze";
   if (m === "cloze") startCloze();
@@ -333,7 +390,7 @@ $("m-cards").addEventListener("click", () => setMode("cards"));
 $("m-cloze").addEventListener("click", () => setMode("cloze"));
 function zTotal(){ return ls.get("wk-cz-" + setId, {pts: 0, n: 0}); }
 function startCloze(){
-  if (!cards.length) return;
+  if (!cards.length) { $("zcard").innerHTML = '<div class="msg" style="color:inherit">Здесь пока нет слов.</div>'; zcur = null; $("zcnt").textContent = ""; return; }
   zsess = {pts: 0, n: 0};
   const pool = cards.filter(c => c.cz);
   const known = shuffle(pool.filter(c => !isNew(c))), fresh = shuffle(pool.filter(isNew));
@@ -375,7 +432,115 @@ function zCheck(){
   $("zchk").textContent = "Дальше →"; $("zskip").hidden = true;
   zHeader();
 }
-addEventListener("keydown", e => { if (mode === "cloze" && e.key === "Enter") { e.preventDefault(); zCheck(); } }, true);
+addEventListener("keydown", e => { if (view === "set" && mode === "cloze" && e.key === "Enter") { e.preventDefault(); zCheck(); } }, true);
+/* ---------- новое слово (на сайте, Cloudflare D1 + Workers AI) ---------- */
+let mine = [], editId = null, nVb = null, otherCards = null;
+const nf = id => $(id);
+function nMsg(text, cls){ const m = $("nMsg"); m.textContent = text; m.className = "nwmsg " + (cls || ""); }
+async function openNew(){
+  view = "new"; setId = null;
+  $("tabs").querySelectorAll("button").forEach(b => b.setAttribute("aria-selected", b.dataset.id === "neu"));
+  $("modes").hidden = $("v-cards").hidden = $("v-cloze").hidden = true; $("v-new").hidden = false;
+  $("nIn").focus();
+  await loadMine();
+}
+async function loadMine(){
+  const r = await fetch("/api/words", {cache: "no-store"});
+  if (r.status === 401) return showLogin();
+  mine = (await r.json()).cards;
+  $("nListH").textContent = "Мои слова (" + mine.length + ")";
+  $("nList").innerHTML = mine.length ? mine.slice().reverse().map(c => '<li data-id="' + esc(c.id) + '"><div>' + (c.art ? '<span class="art ' + c.art + '">' + c.art + '</span> ' : '') +
+    '<b>' + esc(c.w) + '</b><small>' + esc(c.t) + '</small></div><span style="display:flex;gap:6px;flex-shrink:0"><button class="ed" type="button" aria-label="Изменить">✎</button><button class="del" type="button" aria-label="Удалить">🗑</button></span></li>').join("")
+    : '<li style="color:var(--mute)">Пока пусто. Добавь первое слово выше.</li>';
+  $("nList").querySelectorAll("li[data-id]").forEach(li => {
+    const c = mine.find(x => x.id === li.dataset.id);
+    li.querySelector(".ed").addEventListener("click", () => editWord(c));
+    const del = li.querySelector(".del");
+    del.addEventListener("click", async () => {
+      if (!del.classList.contains("del2")) { del.classList.add("del2"); del.textContent = "Удалить?"; setTimeout(() => { del.classList.remove("del2"); del.textContent = "🗑"; }, 4000); return; }
+      del.disabled = true;
+      const r = await fetch("/api/words?id=" + encodeURIComponent(c.id), {method: "DELETE"});
+      if (r.ok) { nMsg("Удалено: " + c.w, "ok"); if (editId === c.id) clearNew(); loadMine(); } else nMsg("Не получилось удалить", "err");
+    });
+  });
+}
+async function findElsewhere(w, art){
+  if (!otherCards) {
+    otherCards = [];
+    for (const s of sets.filter(s => !s.src)) {
+      try { const r = await fetch("/sets/" + encodeURIComponent(s.id) + ".json"); (await r.json()).cards.forEach(c => otherCards.push([s.title, c])); } catch {}
+    }
+  }
+  const k = w.toLowerCase();
+  return otherCards.find(([, c]) => c.w.toLowerCase() === k && (c.art || "") === (art || ""));
+}
+function showConj(v){
+  nVb = v; const box = $("nConj");
+  box.hidden = !v; if (!v) return;
+  box.innerHTML = '<h3>Спряжение: ' + esc(v.inf) + '</h3><table><thead><tr><th></th><th>Präsens</th><th>Präteritum</th><th>Perfekt</th></tr></thead><tbody>' +
+    v.rows.map(r => '<tr>' + r.map(x => '<td>' + esc(x) + '</td>').join("") + '</tr>').join("") + '</tbody></table>' +
+    '<p class="hint" style="color:var(--mute)">Проверь формы. Если что-то не так, впиши в «Грамматика», например «hat gewusst», и сохрани.</p>';
+}
+function fillForm(c){
+  nf("nArt").value = c.art || ""; nf("nW").value = c.w || ""; nf("nPl").value = c.pl || ""; nf("nG").value = c.g || "";
+  nf("nT").value = c.t || ""; nf("nEx").value = c.ex || "";
+  nf("nCs").value = (c.cz && c.cz.s) || ""; nf("nCa").value = (c.cz && c.cz.a) || "";
+  showConj(c.vb || null);
+  $("nForm").hidden = false;
+}
+async function suggest(){
+  const w = $("nIn").value.trim(); if (!w) return $("nIn").focus();
+  editId = null; $("nCancel").hidden = true;
+  $("nSug").disabled = true; nMsg("Подбираю артикль, перевод и пример…");
+  try {
+    const r = await fetch("/api/suggest", {method: "POST", headers: {"content-type": "application/json"}, body: JSON.stringify({w})});
+    if (r.status === 401) return showLogin();
+    const d = await r.json();
+    if (!r.ok) throw new Error(d.error || r.status);
+    fillForm(d);
+    const notes = [];
+    if (d.kind === "noun" && !d.art) notes.push("артикль в словаре не найден, выбери сам");
+    if (!d.ai) notes.push("перевод и пример сейчас недоступны, впиши их сам");
+    const other = await findElsewhere(d.w, d.art);
+    if (d.dup) notes.push("это слово уже есть в «Мои слова»");
+    else if (other) notes.push("уже есть в «" + other[0] + "»: " + other[1].t);
+    nMsg(notes.length ? "Проверь поля: " + notes.join("; ") + "." : "Проверь поля и сохрани.", notes.length ? "warn" : "");
+    (d.ai ? nf("nSave") : nf("nT")).focus();
+  } catch (e) { nMsg("Не получилось: " + e.message, "err"); }
+  finally { $("nSug").disabled = false; }
+}
+function editWord(c){
+  editId = c.id; $("nIn").value = (c.art ? c.art + " " : "") + c.w;
+  fillForm(c); $("nCancel").hidden = false;
+  nMsg("Правка слова «" + c.w + "». Прогресс по нему сохранится.", "");
+  $("nForm").scrollIntoView({behavior: "smooth", block: "start"});
+}
+function clearNew(){
+  editId = null; $("nIn").value = ""; $("nForm").hidden = true; $("nCancel").hidden = true; showConj(null); nMsg(""); $("nIn").focus();
+}
+async function saveWord(){
+  const body = {id: editId || undefined, art: nf("nArt").value, w: nf("nW").value, pl: nf("nPl").value, g: nf("nG").value,
+    t: nf("nT").value, ex: nf("nEx").value, cz: {s: nf("nCs").value, a: nf("nCa").value}};
+  if (!body.w.trim() || !body.t.trim()) return nMsg("Нужны слово и перевод.", "err");
+  if (body.cz.s && body.cz.s.split("___").length !== 2) return nMsg("В предложении для «Вставь слово» должен быть ровно один пропуск ___.", "err");
+  $("nSave").disabled = true;
+  try {
+    const r = await fetch("/api/words", {method: "POST", headers: {"content-type": "application/json"}, body: JSON.stringify(body)});
+    if (r.status === 401) return showLogin();
+    const d = await r.json();
+    if (!r.ok) throw new Error(d.error || r.status);
+    const was = editId; clearNew();
+    nMsg((was ? "Изменено: " : "Сохранено: ") + (d.card.art ? d.card.art + " " : "") + d.card.w + ". Слово появится в «Мои слова» среди новых карточек.", "ok");
+    loadMine();
+  } catch (e) { nMsg("Не сохранилось: " + e.message, "err"); }
+  finally { $("nSave").disabled = false; }
+}
+$("nSug").addEventListener("click", suggest);
+$("nIn").addEventListener("keydown", e => { if (e.key === "Enter") { e.preventDefault(); suggest(); } });
+$("nClr").addEventListener("click", clearNew);
+$("nCancel").addEventListener("click", clearNew);
+$("nSave").addEventListener("click", saveWord);
+
 init().catch(() => { train.innerHTML = '<div class="msg">Не получилось загрузить карточки. Проверь интернет и обнови страницу.</div>'; });
 }
 </script>

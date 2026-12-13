@@ -6,3 +6,7 @@ compatibility_date = "2026-12-01"
 binding = "DB"
 database_name = "wortkarten"
 database_id = "8d7fb9d0-d3c3-4671-9e2a-fc320737610c"
+
+# Workers AI: translation and example sentence for new words (/api/suggest)
+[ai]
+binding = "AI"

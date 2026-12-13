@@ -193,7 +193,7 @@ WEAK_OVERRIDE = {"schaffen", "bewegen", "hängen_trans", "senden", "wenden"}
 SEIN_WEAK = {"scheitern", "platzen", "reisen", "wandern", "folgen", "begegnen", "passieren", "landen",
              "klettern", "stolpern", "eilen", "rasen", "stürzen", "joggen", "starten", "zerfallen",
              "verunglücken", "wachen_auf", "explodieren", "sterben"}
-SEIN_FULL = {"ausreifen", "ausscheiden", "aufwachen", "erwachen", "verreisen", "umziehen", "ausziehen_s", "einziehen_s", "abreisen",
+SEIN_FULL = {"aufstehen", "einschlafen", "auftauchen", "ausreifen", "ausscheiden", "aufwachen", "erwachen", "verreisen", "umziehen", "ausziehen_s", "einziehen_s", "abreisen",
              "ankommen", "auftreten", "eintreten", "zurückkehren", "aussteigen", "einsteigen"}
 
 INSEP_SEIN = {"verkommen", "entkommen", "gelingen", "misslingen", "geschehen", "verschwinden", "entstehen",
