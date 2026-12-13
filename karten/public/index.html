@@ -62,6 +62,14 @@ button:focus-visible,a:focus-visible{outline:3px solid #fff;outline-offset:2px}
 .msg{color:#e8edf5;text-align:center;padding:30px 10px}
 .msg button{margin-top:14px}
 .sync{font-size:12px;color:#9fb3cf;margin-top:18px}
+.modes .tab{min-height:40px;font-size:15px}
+.zs{font:500 clamp(20px,4.5vw,26px)/1.6 "IBM Plex Serif",serif;margin:0 0 10px}
+.zs input{font:inherit;width:min(100%,12ch);padding:0 6px;border:0;border-bottom:2px solid var(--der);background:transparent;color:var(--ink);text-align:center}
+.zs input:focus{outline:none;border-bottom-color:#ffb703}
+.zhint{color:var(--mute);font-size:15px;margin:0 0 12px}
+.zres{margin:12px 0 0;font-size:16px}
+.zres b.p{color:#1b7f4b}.zres b.m{color:var(--red)}.zres b.z{color:#b7791f}
+.zbtns{display:flex;gap:8px;flex-wrap:wrap;margin-top:12px}
 .login{max-width:360px;margin:40px auto;display:flex;flex-direction:column;gap:10px}
 .login input{font:500 18px "IBM Plex Sans",sans-serif;padding:12px 14px;border-radius:10px;border:2px solid transparent;background:var(--card);color:var(--ink)}
 .login p{color:#c9d6ea;margin:0}
@@ -71,6 +79,16 @@ button:focus-visible,a:focus-visible{outline:3px solid #fff;outline-offset:2px}
 <div class="wrap">
   <h1>Wortkarten</h1>
   <div class="tabs" role="tablist" id="tabs"></div>
+  <div class="tabs modes" role="tablist">
+    <button class="tab" role="tab" id="m-cards" data-m="cards">🃏 Карточки</button>
+    <button class="tab" role="tab" id="m-cloze" data-m="cloze">✍️ Вставь слово</button>
+  </div>
+  <section id="v-cloze" hidden>
+    <div class="bar"><span id="zcnt"></span><span id="zscore"></span></div>
+    <div class="card" id="zcard"></div>
+    <p class="hint">+1 точное слово · +0,5 правильное слово с ошибкой · 0 другое подходящее слово · −1 неверно. Enter = проверить / дальше.</p>
+  </section>
+  <section id="v-cards">
   <div class="bar">
     <span id="cnt">Загружаю…</span>
     <span class="opts">
@@ -85,7 +103,8 @@ button:focus-visible,a:focus-visible{outline:3px solid #fff;outline-offset:2px}
     <button id="bConj" type="button" aria-expanded="false" hidden>Спряжение</button>
   </div>
   <div class="conj" id="conj" hidden></div>
-  <p class="hint">Нажми на карточку или пробел, чтобы перевернуть. Клавиши: 1 = не знал, 2 = знал, K = спряжение.</p>
+  <p class="hint" id="cardhint">Нажми на карточку или пробел, чтобы перевернуть. Клавиши: 1 = не знал, 2 = знал, K = спряжение.</p>
+  </section>
   <p class="sync" id="sync"></p>
 </div>
 <script>
@@ -177,6 +196,7 @@ async function openSet(id){
   if (await pull() === false) return;
   push();
   startRound(false);
+  setMode(mode);
 }
 
 /* ---------- spaced repetition (как в проф-карточках: уровни 0–5) ---------- */
@@ -273,12 +293,88 @@ $("bYes").addEventListener("click", () => grade(true));
 bConj.addEventListener("click", toggleConj);
 $("bSay").addEventListener("click", say);
 addEventListener("keydown", e => {
-  if (e.target.tagName === "INPUT" || e.target.tagName === "SELECT") return;
+  if (mode !== "cards" || e.target.tagName === "INPUT" || e.target.tagName === "SELECT") return;
   if (e.key === " " || (e.key === "Enter" && e.target.tagName !== "BUTTON")) { e.preventDefault(); flip(); }
   else if (!acts.hidden && e.key === "1") grade(false);
   else if (!acts.hidden && e.key === "2") grade(true);
   else if (e.key === "k" || e.key === "K") toggleConj();
 });
+
+/* ---------- упражнение «вставь слово» ---------- */
+let mode = ls.get("wk-mode", "cards"), zq = [], zcur = null, zdone = false, zsess = {pts: 0, n: 0};
+const norm = x => x.trim().replace(/\s+/g, " ").replace(/[.,!?;:„“"]+$/g, "");
+function lev(a, b){
+  const m = a.length, n = b.length; if (!m) return n; if (!n) return m;
+  let prev = Array.from({length: n + 1}, (_, j) => j);
+  for (let i = 1; i <= m; i++) { const cur = [i];
+    for (let j = 1; j <= n; j++) cur[j] = Math.min(prev[j] + 1, cur[j-1] + 1, prev[j-1] + (a[i-1] === b[j-1] ? 0 : 1));
+    prev = cur; }
+  return prev[n];
+}
+function scoreCloze(input, cz){
+  const x = norm(input), a = cz.a;
+  if (!x) return {pts: -1, why: "Ответа нет."};
+  if (x === a) return {pts: 1, why: "Точно!"};
+  const xl = x.toLowerCase(), al = a.toLowerCase();
+  if (xl === al) return {pts: 0.5, why: "Слово верное, но ошибка в написании (заглавная/строчная буква)."};
+  if (cz.alt.some(v => v.toLowerCase() === xl)) return {pts: 0, why: "Подходит по смыслу, но спрятано было другое слово."};
+  const maxd = al.length >= 8 ? 2 : 1;
+  if (lev(xl, al) <= maxd) return {pts: 0.5, why: "Слово верное, но с ошибкой в форме или написании."};
+  return {pts: -1, why: "Не подходит."};
+}
+function setMode(m){
+  mode = m; ls.set("wk-mode", m);
+  $("m-cards").setAttribute("aria-selected", m === "cards"); $("m-cloze").setAttribute("aria-selected", m === "cloze");
+  $("v-cards").hidden = m !== "cards"; $("v-cloze").hidden = m !== "cloze";
+  if (m === "cloze") startCloze();
+}
+$("m-cards").addEventListener("click", () => setMode("cards"));
+$("m-cloze").addEventListener("click", () => setMode("cloze"));
+function zTotal(){ return ls.get("wk-cz-" + setId, {pts: 0, n: 0}); }
+function startCloze(){
+  if (!cards.length) return;
+  zsess = {pts: 0, n: 0};
+  const pool = cards.filter(c => c.cz);
+  const known = shuffle(pool.filter(c => !isNew(c))), fresh = shuffle(pool.filter(isNew));
+  zq = known.concat(fresh).slice(0, 10);
+  zNext();
+}
+function zHeader(){
+  const t = zTotal();
+  $("zcnt").textContent = zcur ? "Предложение " + (zsess.n + (zdone ? 0 : 1)) + " из " + (zsess.n + zq.length + (zdone ? 0 : 1)) : "";
+  $("zscore").textContent = "Баллы: " + fmt(zsess.pts) + " · всего " + fmt(t.pts) + " за " + t.n;
+}
+const fmt = v => String(Math.round(v * 10) / 10).replace(".", ",");
+function zNext(){
+  zcur = zq.shift() || null; zdone = false;
+  const box = $("zcard");
+  if (!zcur) {
+    const pool = cards.filter(c => c.cz).length;
+    box.innerHTML = '<div class="msg" style="color:inherit">' + (zsess.n ? "Раунд окончен: " + fmt(zsess.pts) + " балл(ов) за " + zsess.n + " предложений." : "Предложений пока нет.") +
+      '<div style="font-size:14px;color:var(--mute);margin-top:6px">Предложений в наборе: ' + pool + '</div><button id="zagain">Ещё 10 предложений</button></div>';
+    $("zagain") && $("zagain").addEventListener("click", startCloze); zHeader(); return;
+  }
+  const [a, b] = zcur.cz.s.split("___");
+  box.innerHTML = '<p class="zs">' + esc(a) + '<input id="zin" autocomplete="off" autocapitalize="off" spellcheck="false" aria-label="Пропущенное слово">' + esc(b) + '</p>' +
+    '<p class="zhint">Подсказка: ' + esc(zcur.t) + '</p><div class="zbtns"><button id="zchk">Проверить</button><button id="zskip" style="background:rgba(0,0,0,.08);color:inherit">Не знаю</button></div><div id="zres"></div>';
+  const inp = $("zin"); inp.style.width = Math.max(6, zcur.cz.a.length + 2) + "ch"; inp.focus();
+  $("zchk").addEventListener("click", zCheck); $("zskip").addEventListener("click", () => { inp.value = ""; zCheck(); });
+  zHeader();
+}
+function zCheck(){
+  if (!zcur || zdone) return zNext();
+  const inp = $("zin"), r = scoreCloze(inp.value, zcur.cz);
+  zdone = true; inp.readOnly = true;
+  zsess.pts += r.pts; zsess.n++;
+  const t = zTotal(); t.pts += r.pts; t.n++; ls.set("wk-cz-" + setId, t);
+  const cls = r.pts > 0 ? "p" : r.pts < 0 ? "m" : "z";
+  const alt = zcur.cz.alt.length ? '<div style="color:var(--mute);font-size:14px">Тоже подходит: ' + esc(zcur.cz.alt.join(", ")) + '</div>' : "";
+  $("zres").innerHTML = '<div class="zres"><b class="' + cls + '">' + (r.pts > 0 ? "+" : "") + fmt(r.pts) + '</b> · ' + esc(r.why) +
+    '<div>Правильно: <b>' + esc(zcur.cz.a) + '</b> (' + esc((zcur.art ? zcur.art + " " : "") + zcur.w) + ')</div>' + alt + '</div>';
+  $("zchk").textContent = "Дальше →"; $("zskip").hidden = true;
+  zHeader();
+}
+addEventListener("keydown", e => { if (mode === "cloze" && e.key === "Enter") { e.preventDefault(); zCheck(); } }, true);
 init().catch(() => { train.innerHTML = '<div class="msg">Не получилось загрузить карточки. Проверь интернет и обнови страницу.</div>'; });
 }
 </script>
