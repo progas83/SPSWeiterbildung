@@ -541,7 +541,13 @@ async function checkSentence(){
     if (sCnt && d.done) { sCnt.open--; sCnt.done++; }
     sStats(); sCur.tries = d.tries; $("sagain").hidden = d.done;
     $("snext").focus();
-  } catch (e) { $("sres").innerHTML = '<div class="card empty">Не получилось проверить, попробуй ещё раз.</div>'; }
+  } catch (e) {
+    if (String(e.message) === "not found") {   // sentence no longer stored: keep the answer, fetch a fresh sentence
+      $("sres").innerHTML = '<div class="card empty">Это предложение больше не хранится. Загружаю новое…</div>';
+      sBusy = false; $("scheck").disabled = false; return newSentence(false);
+    }
+    $("sres").innerHTML = '<div class="card empty">Не получилось проверить (' + esc(e.message) + '). Попробуй ещё раз или выбери справа вверху другой ИИ.</div>';
+  }
   finally { sBusy = false; $("scheck").disabled = false; }
 }
 $("scheck").addEventListener("click", checkSentence);
