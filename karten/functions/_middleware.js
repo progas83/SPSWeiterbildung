@@ -29,7 +29,14 @@ export async function makeCookie(env) {
 
 export async function onRequest({request, env, next}) {
   const path = new URL(request.url).pathname;
-  if (path === "/" || path === "/index.html" || path === "/api/login" || path === "/favicon.ico") return next();
+  if (path === "/" || path === "/index.html") {
+    // always fetch the newest page shell, so new features show up without clearing the cache
+    const res = await next();
+    const out = new Response(res.body, res);
+    out.headers.set("cache-control", "no-store, max-age=0");
+    return out;
+  }
+  if (path === "/api/login" || path === "/favicon.ico") return next();
   if (await isAuthed(request, env)) {
     const res = await next();
     const out = new Response(res.body, res);
