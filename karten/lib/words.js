@@ -71,6 +71,25 @@ function pickText(r) {
   }
   return "";
 }
+// Generic JSON call with the same model fallback; returns {data, model} or {error}.
+export async function aiJSON(env, system, prompt, maxTokens = 1500) {
+  if (!env.AI) return { error: "AI binding missing" };
+  let lastErr = "";
+  for (const model of env.AI_MODEL ? [env.AI_MODEL, ...MODELS] : MODELS) {
+    try {
+      const r = await env.AI.run(model, {
+        messages: [{ role: "system", content: system }, { role: "user", content: prompt }],
+        max_tokens: maxTokens, temperature: 0.4,
+      });
+      let d = pickText(r);
+      if (typeof d === "string") { const j = d.match(/\{[\s\S]*\}/); d = j ? JSON.parse(j[0]) : null; }
+      if (!d || typeof d !== "object") throw new Error("empty answer");
+      return { data: d, model };
+    } catch (e) { lastErr = model + ": " + String(e && e.message || e); }
+  }
+  return { error: lastErr.split("\n")[0].slice(0, 200) };
+}
+
 export async function aiFill(env, a, only) {
   if (!env.AI) return { error: "AI binding missing" };
   const head = (a.art ? a.art + " " : "") + a.w;

@@ -85,6 +85,11 @@ button:focus-visible,a:focus-visible{outline:3px solid #fff;outline-offset:2px}
 .mine li div{overflow-wrap:anywhere}.mine li small{color:var(--mute);display:block}
 .mine button{min-height:38px;padding:0 10px;font-size:14px;background:rgba(0,0,0,.08);color:inherit}
 .mine button.del2{background:var(--red);color:#fff}
+#sin{font:500 18px/1.4 "IBM Plex Sans",sans-serif;padding:14px 16px;border-radius:10px;border:2px solid transparent;background:var(--card);color:var(--ink);width:100%;resize:vertical;margin-top:14px}
+#sin:focus{outline:none;border-color:#ffb703}
+.score{font:600 44px/1 "IBM Plex Sans",sans-serif;margin:0}.score.g{color:#1b7f4b}.score.m{color:#b7791f}.score.b{color:var(--red)}
+.fx{margin:10px 0 0;padding-left:18px}.fx li{margin:6px 0}.fx s{color:var(--red)}.fx b{color:#1b7f4b}.fx em{display:block;color:var(--mute);font-size:14px;font-style:normal}
+#sres .card{margin-top:14px;background-image:none}
 .login{max-width:360px;margin:40px auto;display:flex;flex-direction:column;gap:10px}
 .login input{font:500 18px "IBM Plex Sans",sans-serif;padding:12px 14px;border-radius:10px;border:2px solid transparent;background:var(--card);color:var(--ink)}
 .login p{color:#c9d6ea;margin:0}
@@ -97,11 +102,21 @@ button:focus-visible,a:focus-visible{outline:3px solid #fff;outline-offset:2px}
   <div class="tabs modes" role="tablist" id="modes">
     <button class="tab" role="tab" id="m-cards" data-m="cards">🃏 Карточки</button>
     <button class="tab" role="tab" id="m-cloze" data-m="cloze">✍️ Вставь слово</button>
+    <button class="tab" role="tab" id="m-satz" data-m="satz">🇷🇺→🇩🇪 Перевод</button>
   </div>
   <section id="v-cloze" hidden>
     <div class="bar"><span id="zcnt"></span><span id="zscore"></span></div>
     <div class="card" id="zcard"></div>
     <p class="hint">+1 точное слово · +0,5 правильное слово с ошибкой · 0 другое подходящее слово · −1 неверно. Enter = проверить / дальше.</p>
+  </section>
+  <section id="v-satz" hidden>
+    <div class="bar"><span id="sstat">Перевод предложений RU → DE</span>
+      <label for="slev">Уровень <select id="slev"><option>A2</option><option selected>B1</option><option>B2</option></select></label></div>
+    <div class="card" id="sbox"><p class="tr" id="sru">Нажми «Новое предложение».</p><p class="pl" id="swords"></p></div>
+    <textarea id="sin" rows="3" placeholder="Dein Satz auf Deutsch…" aria-label="Твой перевод" autocapitalize="sentences" spellcheck="false"></textarea>
+    <div class="zbtns"><button id="scheck" type="button">Проверить</button><button id="snext" type="button" style="background:#c9d6ea">Новое предложение</button></div>
+    <p class="hint">Ctrl+Enter = проверить. Проверяются грамматика, орфография и смысл, оценка от 0 до 10. В предложение попадают слова из этой вкладки, которые пора повторить.</p>
+    <div id="sres"></div>
   </section>
   <section id="v-cards">
   <div class="bar">
@@ -230,7 +245,7 @@ function openFromHash(){
   const id = decodeURIComponent(location.hash.slice(1));
   if (id === "neu") return openNew();
   view = "set"; $("v-new").hidden = true; $("modes").hidden = false;
-  $("v-cards").hidden = mode !== "cards"; $("v-cloze").hidden = mode !== "cloze";
+  for (const x of ["cards", "cloze", "satz"]) $("v-" + x).hidden = mode !== x;
   openSet((sets.find(s => s.id === id) || sets[0]).id);
 }
 async function openSet(id){
@@ -382,12 +397,13 @@ function scoreCloze(input, cz){
 function setMode(m){
   mode = m; ls.set("wk-mode", m);
   if (view !== "set") return;
-  $("m-cards").setAttribute("aria-selected", m === "cards"); $("m-cloze").setAttribute("aria-selected", m === "cloze");
-  $("v-cards").hidden = m !== "cards"; $("v-cloze").hidden = m !== "cloze";
+  for (const x of ["cards", "cloze", "satz"]) { $("m-" + x).setAttribute("aria-selected", m === x); $("v-" + x).hidden = m !== x; }
   if (m === "cloze") startCloze();
+  if (m === "satz") { if (!sCur || sSet !== setId) newSentence(); else $("sin").focus(); }
 }
 $("m-cards").addEventListener("click", () => setMode("cards"));
 $("m-cloze").addEventListener("click", () => setMode("cloze"));
+$("m-satz").addEventListener("click", () => setMode("satz"));
 function zTotal(){ return ls.get("wk-cz-" + setId, {pts: 0, n: 0}); }
 function startCloze(){
   if (!cards.length) { $("zcard").innerHTML = '<div class="msg" style="color:inherit">Здесь пока нет слов.</div>'; zcur = null; $("zcnt").textContent = ""; return; }
@@ -433,6 +449,61 @@ function zCheck(){
   zHeader();
 }
 addEventListener("keydown", e => { if (view === "set" && mode === "cloze" && e.key === "Enter") { e.preventDefault(); zCheck(); } }, true);
+/* ---------- перевод предложений RU → DE (Workers AI) ---------- */
+let sCur = null, sSet = null, sBusy = false;
+const sKey = () => "wk-satz-" + setId;
+$("slev").value = ls.get("wk-slev", "B1");
+$("slev").addEventListener("change", () => { ls.set("wk-slev", $("slev").value); sCur = null; newSentence(); });
+function sStats(){ const st = ls.get(sKey(), {n: 0, sum: 0}); $("sstat").textContent = st.n ? "Предложений: " + st.n + " · средняя оценка " + (st.sum / st.n).toFixed(1).replace(".", ",") : "Перевод предложений RU → DE"; }
+function pickWords(){
+  const due = shuffle(cards.filter(isDue)), seen = shuffle(cards.filter(c => !isNew(c) && !isDue(c))), fresh = shuffle(cards.filter(isNew));
+  return due.concat(seen, fresh).filter(c => c.t && c.w.split(" ").length <= 4).slice(0, 2);
+}
+async function newSentence(){
+  if (sBusy || !setId) return;
+  sBusy = true; sSet = setId; sStats();
+  $("sres").innerHTML = ""; $("sin").value = ""; $("swords").textContent = "";
+  $("sru").innerHTML = '<span class="dots">Придумываю предложение</span>';
+  const words = pickWords();
+  try {
+    const r = await fetch("/api/satz", {method: "POST", headers: {"content-type": "application/json"},
+      body: JSON.stringify({action: "new", level: $("slev").value, words: words.map(w => (w.art ? w.art + " " : "") + w.w + " (" + w.t.split(";")[0] + ")")})});
+    if (r.status === 401) return showLogin();
+    const d = await r.json();
+    if (!r.ok) throw new Error(d.error);
+    sCur = d; $("sru").textContent = d.ru;
+    $("swords").textContent = words.length ? "Слова из словаря: " + words.map(w => (w.art ? w.art + " " : "") + w.w).join(", ") : "";
+    $("sin").focus();
+  } catch (e) { sCur = null; $("sru").textContent = "Не получилось придумать предложение, нажми «Новое предложение» ещё раз."; }
+  finally { sBusy = false; }
+}
+async function checkSentence(){
+  const ans = $("sin").value.trim();
+  if (!sCur || !ans || sBusy) return;
+  sBusy = true; $("scheck").disabled = true;
+  $("sres").innerHTML = '<div class="card empty"><span class="dots">Проверяю</span></div>';
+  try {
+    const r = await fetch("/api/satz", {method: "POST", headers: {"content-type": "application/json"},
+      body: JSON.stringify({action: "check", ru: sCur.ru, de: sCur.de, answer: ans})});
+    if (r.status === 401) return showLogin();
+    const d = await r.json();
+    if (!r.ok) throw new Error(d.error);
+    const n = d.note, cls = n >= 8 ? "g" : n >= 5 ? "m" : "b";
+    $("sres").innerHTML = '<div class="card"><p class="score ' + cls + '">' + n + '<span style="font-size:20px;color:var(--mute)"> / 10</span></p>' +
+      (d.kommentar ? '<p style="margin:8px 0 0">' + esc(d.kommentar) + '</p>' : '') +
+      (d.fehler.length ? '<ul class="fx">' + d.fehler.map(f => '<li><s>' + esc(f.falsch) + '</s> → <b>' + esc(f.richtig) + '</b><em>' + esc(f.erklaerung) + '</em></li>').join("") + '</ul>'
+        : '<p style="color:#1b7f4b;margin:8px 0 0">Ошибок нет.</p>') +
+      (d.fehler.length && d.korrigiert ? '<p class="pl" style="margin-top:10px">Исправлено:</p><p class="ex">' + esc(d.korrigiert) + '</p>' : '') +
+      (d.alternative ? '<p class="pl" style="margin-top:10px">Естественный вариант:</p><p class="ex">' + esc(d.alternative) + '</p>' : '') + '</div>';
+    const st = ls.get(sKey(), {n: 0, sum: 0}); st.n++; st.sum += n; ls.set(sKey(), st); sStats();
+    $("snext").focus();
+  } catch (e) { $("sres").innerHTML = '<div class="card empty">Не получилось проверить, попробуй ещё раз.</div>'; }
+  finally { sBusy = false; $("scheck").disabled = false; }
+}
+$("scheck").addEventListener("click", checkSentence);
+$("snext").addEventListener("click", () => { sCur = null; newSentence(); });
+$("sin").addEventListener("keydown", e => { if (e.key === "Enter" && (e.ctrlKey || e.metaKey)) { e.preventDefault(); checkSentence(); } });
+
 /* ---------- новое слово (на сайте, Cloudflare D1 + Workers AI) ---------- */
 let mine = [], editId = null, nVb = null, otherCards = null;
 const nf = id => $(id);
@@ -440,7 +511,7 @@ function nMsg(text, cls){ const m = $("nMsg"); m.textContent = text; m.className
 async function openNew(){
   view = "new"; setId = null;
   $("tabs").querySelectorAll("button").forEach(b => b.setAttribute("aria-selected", b.dataset.id === "neu"));
-  $("modes").hidden = $("v-cards").hidden = $("v-cloze").hidden = true; $("v-new").hidden = false;
+  $("modes").hidden = $("v-cards").hidden = $("v-cloze").hidden = $("v-satz").hidden = true; $("v-new").hidden = false;
   $("nIn").focus();
   await loadMine();
 }
