@@ -20,3 +20,11 @@ CREATE TABLE IF NOT EXISTS words (
 
 -- Article/plural dictionary (german-nouns, Wiktionary, CC BY-SA 4.0), loaded by tools/nouns_sql.py.
 CREATE TABLE IF NOT EXISTS nouns (lemma TEXT PRIMARY KEY, art TEXT, pl TEXT) WITHOUT ROWID;
+
+-- Sentences for the RU -> DE exercise. Generated once, repeated until translated with 10/10.
+CREATE TABLE IF NOT EXISTS satz (
+  id TEXT PRIMARY KEY, set_id TEXT NOT NULL, level TEXT, ru TEXT NOT NULL, de TEXT, words TEXT,
+  created INTEGER NOT NULL, tries INTEGER NOT NULL DEFAULT 0, best INTEGER, last_note INTEGER,
+  last TEXT, due TEXT NOT NULL, done INTEGER NOT NULL DEFAULT 0
+);
+CREATE INDEX IF NOT EXISTS satz_due ON satz(set_id, done, due);
