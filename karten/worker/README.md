@@ -2,7 +2,7 @@
 
 The «Перевод» exercise can use Codex (ChatGPT subscription) or Claude (Claude subscription) instead of
 Cloudflare Workers AI. Both only run as command line tools on the PC, so this small script takes the jobs
-from the site and answers them. When the PC is off, the site falls back to Cloudflare after 20 seconds.
+from the site and answers them. When the PC is off, the site falls back to Cloudflare after 25 seconds. The worker polls every 10 s when idle (2 s for 3 min after a job), the "online" mark is written at most once a minute.
 
 Requirements: Node.js 18+, and `codex` (Codex CLI, logged in with ChatGPT) and/or `claude` (Claude Code) on PATH.
 

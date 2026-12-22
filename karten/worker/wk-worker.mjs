@@ -15,6 +15,10 @@ const TIMEOUT = (cfg.timeoutSec || 150) * 1000;
 const auth = { authorization: "Bearer " + cfg.token };
 const log = (...a) => console.log(new Date().toLocaleTimeString(), ...a);
 const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
+// Poll every 10 s when idle (≈ 8 600 requests/day, well inside Cloudflare's free 100 000),
+// every 2 s for 3 minutes after a job, when the next one usually follows.
+const IDLE = (cfg.idleSec || 10) * 1000, ACTIVE = 2000;
+let lastJob = 0;
 
 function run(cmd, args, input, outFile) {
   return new Promise((resolve, reject) => {
@@ -56,7 +60,8 @@ for (;;) {
     const r = await fetch(SITE + "/api/worker?engines=" + ENGINES.join(","), { headers: auth });
     if (r.status === 401) { log("Wrong token in worker.json"); await sleep(60000); continue; }
     const { job } = await r.json();
-    if (!job) { await sleep(2000); continue; }
+    if (!job) { await sleep(Date.now() - lastJob < 180000 ? ACTIVE : IDLE); continue; }
+    lastJob = Date.now();
     log("job", job.id, job.engine, job.kind);
     let body;
     try { body = { id: job.id, text: await answer(job) }; } catch (e) { body = { id: job.id, error: String(e.message || e) }; log("error:", body.error); }

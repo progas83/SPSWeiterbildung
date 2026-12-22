@@ -9,7 +9,10 @@ function authed(request, env) {
   const h = request.headers.get("authorization") || "";
   return !!env.WORKER_TOKEN && h === "Bearer " + env.WORKER_TOKEN;
 }
+// "PC online" mark: written at most once a minute to keep D1 writes low (free plan: 100k rows/day)
 async function seen(env, engines) {
+  const r = await env.DB.prepare("SELECT v FROM kv WHERE k = 'worker_seen'").first();
+  if (r && Date.now() - JSON.parse(r.v).t < 60000) return;
   await env.DB.prepare("INSERT INTO kv (k, v) VALUES ('worker_seen', ?) ON CONFLICT(k) DO UPDATE SET v = excluded.v")
     .bind(JSON.stringify({ t: Date.now(), engines })).run();
 }
@@ -19,6 +22,8 @@ export async function onRequestGet({ request, env }) {
   const engines = (new URL(request.url).searchParams.get("engines") || "codex,claude").split(",").filter((e) => ["codex", "claude"].includes(e));
   await seen(env, engines);
   if (!engines.length) return json({ job: null });
+  const any = await env.DB.prepare("SELECT 1 FROM jobs WHERE status = 'pending' LIMIT 1").first();
+  if (!any) return json({ job: null });
   const job = await env.DB.prepare(
     `UPDATE jobs SET status = 'taken', taken_at = ? WHERE id = (
        SELECT id FROM jobs WHERE status = 'pending' AND created > ? AND engine IN (${engines.map(() => "?").join(",")})

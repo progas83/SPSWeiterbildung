@@ -68,7 +68,7 @@ export async function onRequestPost({ request, env }) {
   if (b.action === "status") {
     const r = await env.DB.prepare("SELECT v FROM kv WHERE k = 'worker_seen'").first();
     const seen = r ? JSON.parse(r.v) : null;
-    return json({ worker: seen, online: !!seen && Date.now() - seen.t < 60000 });
+    return json({ worker: seen, online: !!seen && Date.now() - seen.t < 150000 });
   }
   return json({ error: "action" }, 400);
 }
