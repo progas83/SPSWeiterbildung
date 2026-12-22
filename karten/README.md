@@ -8,6 +8,7 @@
 - `functions/api/satz.js` — упражнение «Перевод» RU → DE (Workers AI: предложение со словом набора, проверка и оценка 0–10). Предложения хранятся в D1 `satz` и повторяются, пока перевод не получит 10/10.
 - `functions/` — Pages Functions: пароль (`_middleware.js`, `api/login.js`) и прогресс (`api/progress.js`, D1 binding `DB`).
 - `schema.sql` — таблицы прогресса, своих слов и словаря существительных.
+- `tools/import_notion_tsv.py` — разовый перенос профлексики из Notion (набор `prof` в D1 `words` + прогресс).
 - `tools/import_docx.py` + `tools/conjugate.py` — одноразовый импорт .docx в набор (артикль и Plural из списка german-nouns, CC BY-SA 4.0, Wiktionary).
 
 ## Новые слова прямо на сайте

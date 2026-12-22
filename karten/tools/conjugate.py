@@ -38,6 +38,7 @@ STRONG = {
     "dringen": (None, None, "drang", "gedrungen", "s"),
     "dürfen": None, "können": None, "müssen": None, "sollen": None, "wollen": None, "mögen": None,
     "empfehlen": ("empfiehlst", "empfiehlt", "empfahl", "empfohlen", "h"),
+    "erlöschen": ("erlischst", "erlischt", "erlosch", "erloschen", "s"),
     "essen": ("isst", "isst", "aß", "gegessen", "h"),
     "fahren": ("fährst", "fährt", "fuhr", "gefahren", "hs"),
     "fallen": ("fällst", "fällt", "fiel", "gefallen", "s"),
@@ -187,6 +188,8 @@ FULL = {
     "mögen": (["mag", "magst", "mag", "mögen", "mögt", "mögen"], "mochte", "gemocht", "h"),
 }
 
+# transitive compounds of the strong 'hängen' are weak (hängte auf, aufgehängt)
+WEAK_INF = {"aufhängen", "anhängen", "umhängen", "zuhängen", "einhängen", "aushängen_trans"}
 # weak verbs that are strong only in some meanings: treat as weak
 WEAK_OVERRIDE = {"schaffen", "bewegen", "hängen_trans", "senden", "wenden"}
 # weak verbs with 'sein'
@@ -200,7 +203,7 @@ INSEP_SEIN = {"verkommen", "entkommen", "gelingen", "misslingen", "geschehen", "
               "ergehen", "vergehen", "zerfallen", "verfallen", "erscheinen", "ertrinken", "entfliehen", "entweichen",
               "verunglücken", "erstarren", "entgleiten", "verbleiben", "gedeihen", "genesen", "zerbrechen", "erblinden",
               "ersticken", "verhungern", "verdursten", "verreisen", "erwachen", "entgleisen", "gelangen", "begegnen", "geraten"}
-SEPARABLE = sorted("""woher aufrecht hierher umher näher klar wohl inne stand haus einher schief kaputt leicht sicher schwer bekannt hoch raus rein rüber runter rum drauf dran drin ab an auf aus bei bereit dabei dar daran davon dazu dazwischen durch ein empor entgegen entlang
+SEPARABLE = sorted("""überein woher aufrecht hierher umher näher klar wohl inne stand haus einher schief kaputt leicht sicher schwer bekannt hoch raus rein rüber runter rum drauf dran drin ab an auf aus bei bereit dabei dar daran davon dazu dazwischen durch ein empor entgegen entlang
 fern fest fort frei gegenüber gleich heim her herab heran herauf heraus herbei herein herüber herum herunter hervor
 hin hinab hinauf hinaus hinein hinüber hinunter hinzu hoch kennen kund los mit nach nieder statt teil um voran
 voraus vorbei vorher vor vorüber wahr weg weiter wieder zu zurecht zurück zusammen auseinander übrig hinterher
@@ -208,7 +211,7 @@ voraus vorbei vorher vor vorüber wahr weg weiter wieder zu zurecht zurück zusa
 INSEPARABLE = ["miss", "emp", "ent", "zer", "be", "er", "ge", "ver"]
 AMBIGUOUS = {"durch", "über", "um", "unter", "wider", "wieder", "voll", "hinter"}
 AMBIG_DEFAULT_SEP = {"um", "wieder"}
-NOT_VERBS = {"gewiesen", "worden", "hätten", "möchten", "würden", "wegen", "zusammen", "morgen", "gestern", "unten", "oben", "hinten", "außen", "innen", "eben",
+NOT_VERBS = {"urlöschen", "gewiesen", "worden", "hätten", "möchten", "würden", "wegen", "zusammen", "morgen", "gestern", "unten", "oben", "hinten", "außen", "innen", "eben",
              "entgegen", "trotzdem", "vorhanden", "den", "einen", "keinen", "seinen", "meinen", "ihren", "allen",
              "eigenen", "anderen", "denen", "dessen", "deren", "zwischen", "neben", "gegen", "ohne", "selten",
              "nebenbei", "offen", "verschieden", "zufrieden", "genügend", "gelegen", "trocken", "golden",
@@ -257,6 +260,8 @@ def split_prefix(inf, ipa=""):
                 continue
             if p == "zu" and inf.startswith("zuck"):
                 continue
+            if p == "vorher" and rest.startswith("r"):  # vorherrschen = vor + herrschen
+                continue
             return p, False, rest
     for p in AMBIGUOUS:
         if inf.startswith(p) and len(inf) - len(p) >= 3:
@@ -304,7 +309,7 @@ def conjugate(inf, ipa="", refl=None):
     sep, insep, base = split_prefix(inf, ipa)
     core = base
     prefix_insep = ""
-    key = _strong_lookup(core)
+    key = None if inf in WEAK_INF else _strong_lookup(core)
     if key and key != core:
         prefix_insep = core[: len(core) - len(key)]
     pres, past, part, aux = _forms(core, key, prefix_insep, insep)

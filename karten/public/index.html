@@ -140,6 +140,7 @@ button:focus-visible,a:focus-visible{outline:3px solid #fff;outline-offset:2px}
       <label for="nIn">Слово или фраза по-немецки (существительное можно с артиклем)
         <input id="nIn" autocomplete="off" autocapitalize="off" spellcheck="false" placeholder="напр. die Entscheidung, sich verlassen auf">
       </label>
+      <label for="nSet">Куда сохранять<select id="nSet"><option value="mine">Мои слова (повседневная)</option><option value="prof">Профлексика</option></select></label>
       <div class="btns"><button id="nSug" type="button">Подсказать</button><button id="nClr" type="button" class="sec">Очистить</button></div>
       <p class="nwmsg" id="nMsg" aria-live="polite"></p>
       <div id="nForm" class="nw" hidden>
@@ -158,7 +159,7 @@ button:focus-visible,a:focus-visible{outline:3px solid #fff;outline-offset:2px}
           <label for="nCa">Ответ на месте ___<input id="nCa" autocomplete="off" spellcheck="false"></label>
         </div>
         <div class="conj" id="nConj" hidden></div>
-        <div class="btns"><button id="nSave" type="button">Сохранить в «Мои слова»</button><button id="nCancel" type="button" class="sec" hidden>Отменить правку</button></div>
+        <div class="btns"><button id="nSave" type="button">Сохранить</button><button id="nCancel" type="button" class="sec" hidden>Отменить правку</button></div>
       </div>
     </div>
     <h2 style="color:#fff;font:600 20px 'IBM Plex Sans',sans-serif;margin:24px 0 8px" id="nListH">Мои слова</h2>
@@ -170,7 +171,6 @@ button:focus-visible,a:focus-visible{outline:3px solid #fff;outline-offset:2px}
 </div>
 <script>
 {
-const PROF_URL = "https://claude.ai/artifact/ENRf4JKcwp7Qt4AiL7CLSP#karten";
 const INT = [1,3,7,14,30,60];
 const $ = id => document.getElementById(id);
 const esc = s => String(s ?? "").replace(/[&<>"']/g, c => ({"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;","'":"&#39;"}[c]));
@@ -233,11 +233,10 @@ function showLogin(){
 async function init(){
   const r = await fetch("/sets/index.json", {cache: "no-store"});
   if (r.status === 401) return showLogin();
-  sets = (await r.json()).filter(s => s.id !== "mine").concat([{id: "mine", title: "Мои слова", src: "/api/words"}]);
+  sets = (await r.json()).filter(s => !D1SETS[s.id]).concat(Object.entries(D1SETS).map(([id, title]) => ({id, title, src: "/api/words?set=" + id})));
   const tabs = $("tabs");
   tabs.innerHTML = sets.map(s => '<button class="tab" role="tab" data-id="' + esc(s.id) + '">' + esc(s.title) + '</button>').join("") +
-    '<button class="tab" role="tab" data-id="neu">＋ Новое слово</button>' +
-    '<a class="tab" href="' + PROF_URL + '" target="_blank" rel="noopener">Профлексика ↗</a>';
+    '<button class="tab" role="tab" data-id="neu">＋ Новое слово</button>';
   tabs.querySelectorAll("button").forEach(b => b.addEventListener("click", () => { location.hash = b.dataset.id; }));
   addEventListener("hashchange", openFromHash);
   openFromHash();
@@ -255,7 +254,7 @@ async function openSet(id){
   train.innerHTML = '<div class="card empty"><span class="dots">Загружаю карточки</span></div>';
   tools.hidden = acts.hidden = conj.hidden = true;
   const src = (sets.find(s => s.id === id) || {}).src || "/sets/" + encodeURIComponent(id) + ".json";
-  const r = await fetch(src, {cache: id === "mine" ? "no-store" : "default"});
+  const r = await fetch(src, {cache: D1SETS[id] ? "no-store" : "default"});
   if (r.status === 401) return showLogin();
   cards = (await r.json()).cards;
   if (setId !== id) return;
@@ -522,6 +521,9 @@ function fmtDay(d){ const n = Math.round((Date.parse(d) - Date.parse(today())) /
 $("sin").addEventListener("keydown", e => { if (e.key === "Enter" && (e.ctrlKey || e.metaKey)) { e.preventDefault(); checkSentence(); } });
 
 /* ---------- новое слово (на сайте, Cloudflare D1 + Workers AI) ---------- */
+const D1SETS = {prof: "Профлексика", mine: "Мои слова"};
+const nSet = $("nSet"); nSet.value = ls.get("wk-nset", "mine");
+nSet.addEventListener("change", () => { ls.set("wk-nset", nSet.value); if (!editId) loadMine(); });
 let mine = [], editId = null, nVb = null, otherCards = null;
 const nf = id => $(id);
 function nMsg(text, cls){ const m = $("nMsg"); m.textContent = text; m.className = "nwmsg " + (cls || ""); }
@@ -533,10 +535,10 @@ async function openNew(){
   await loadMine();
 }
 async function loadMine(){
-  const r = await fetch("/api/words", {cache: "no-store"});
+  const r = await fetch("/api/words?set=" + nSet.value, {cache: "no-store"});
   if (r.status === 401) return showLogin();
   mine = (await r.json()).cards;
-  $("nListH").textContent = "Мои слова (" + mine.length + ")";
+  $("nListH").textContent = D1SETS[nSet.value] + " (" + mine.length + ")";
   $("nList").innerHTML = mine.length ? mine.slice().reverse().map(c => '<li data-id="' + esc(c.id) + '"><div>' + (c.art ? '<span class="art ' + c.art + '">' + c.art + '</span> ' : '') +
     '<b>' + esc(c.w) + '</b><small>' + esc(c.t) + '</small></div><span style="display:flex;gap:6px;flex-shrink:0"><button class="ed" type="button" aria-label="Изменить">✎</button><button class="del" type="button" aria-label="Удалить">🗑</button></span></li>').join("")
     : '<li style="color:var(--mute)">Пока пусто. Добавь первое слово выше.</li>';
@@ -590,7 +592,7 @@ async function suggest(){
     if (d.kind === "noun" && !d.art) notes.push("артикль в словаре не найден, выбери сам");
     if (!d.ai) notes.push("перевод и пример сейчас недоступны, впиши их сам");
     const other = await findElsewhere(d.w, d.art);
-    if (d.dup) notes.push("это слово уже есть в «Мои слова»");
+    if (d.dup) notes.push("это слово уже есть в «" + (D1SETS[d.dup.set_id] || d.dup.set_id) + "»");
     else if (other) notes.push("уже есть в «" + other[0] + "»: " + other[1].t);
     nMsg(notes.length ? "Проверь поля: " + notes.join("; ") + "." : "Проверь поля и сохрани.", notes.length ? "warn" : "");
     (d.ai ? nf("nSave") : nf("nT")).focus();
@@ -607,7 +609,7 @@ function clearNew(){
   editId = null; $("nIn").value = ""; $("nForm").hidden = true; $("nCancel").hidden = true; showConj(null); nMsg(""); $("nIn").focus();
 }
 async function saveWord(){
-  const body = {id: editId || undefined, art: nf("nArt").value, w: nf("nW").value, pl: nf("nPl").value, g: nf("nG").value,
+  const body = {id: editId || undefined, set: nSet.value, art: nf("nArt").value, w: nf("nW").value, pl: nf("nPl").value, g: nf("nG").value,
     t: nf("nT").value, ex: nf("nEx").value, cz: {s: nf("nCs").value, a: nf("nCa").value}};
   if (!body.w.trim() || !body.t.trim()) return nMsg("Нужны слово и перевод.", "err");
   if (body.cz.s && body.cz.s.split("___").length !== 2) return nMsg("В предложении для «Вставь слово» должен быть ровно один пропуск ___.", "err");
@@ -618,7 +620,7 @@ async function saveWord(){
     const d = await r.json();
     if (!r.ok) throw new Error(d.error || r.status);
     const was = editId; clearNew();
-    nMsg((was ? "Изменено: " : "Сохранено: ") + (d.card.art ? d.card.art + " " : "") + d.card.w + ". Слово появится в «Мои слова» среди новых карточек.", "ok");
+    nMsg((was ? "Изменено: " : "Сохранено: ") + (d.card.art ? d.card.art + " " : "") + d.card.w + ". Слово появится во вкладке «" + D1SETS[nSet.value] + "» среди новых карточек.", "ok");
     loadMine();
   } catch (e) { nMsg("Не сохранилось: " + e.message, "err"); }
   finally { $("nSave").disabled = false; }
