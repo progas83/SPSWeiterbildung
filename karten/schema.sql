@@ -28,3 +28,11 @@ CREATE TABLE IF NOT EXISTS satz (
   last TEXT, due TEXT NOT NULL, done INTEGER NOT NULL DEFAULT 0
 );
 CREATE INDEX IF NOT EXISTS satz_due ON satz(set_id, done, due);
+
+-- Jobs for the PC worker (Codex / Claude on Illia's computer), see worker/README.md.
+CREATE TABLE IF NOT EXISTS jobs (
+  id TEXT PRIMARY KEY, engine TEXT NOT NULL, kind TEXT NOT NULL, payload TEXT NOT NULL, prompt TEXT NOT NULL,
+  status TEXT NOT NULL, result TEXT, error TEXT, created INTEGER NOT NULL, taken_at INTEGER, done_at INTEGER
+);
+CREATE INDEX IF NOT EXISTS jobs_pending ON jobs(status, created);
+CREATE TABLE IF NOT EXISTS kv (k TEXT PRIMARY KEY, v TEXT);

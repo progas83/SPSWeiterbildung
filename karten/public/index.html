@@ -110,11 +110,14 @@ button:focus-visible,a:focus-visible{outline:3px solid #fff;outline-offset:2px}
     <p class="hint">+1 точное слово · +0,5 правильное слово с ошибкой · 0 другое подходящее слово · −1 неверно. Enter = проверить / дальше.</p>
   </section>
   <section id="v-satz" hidden>
-    <div class="bar"><span id="sstat">Перевод предложений RU → DE</span></div>
+    <div class="bar"><span id="sstat">Перевод предложений RU → DE</span>
+      <span class="opts"><label for="slev">Уровень <select id="slev"><option>B2</option><option selected>C1</option></select></label>
+      <label for="seng">ИИ <select id="seng"><option value="cloudflare">Cloudflare</option><option value="codex">Codex (ПК)</option><option value="claude">Claude (ПК)</option></select></label></span></div>
+    <p class="hint" id="sengst" hidden style="margin:-4px 2px 10px"></p>
     <div class="card" id="sbox"><p class="tr" id="sru">Нажми «Новое предложение».</p><p class="pl" id="swords"></p></div>
     <textarea id="sin" rows="3" placeholder="Dein Satz auf Deutsch…" aria-label="Твой перевод" autocapitalize="sentences" spellcheck="false"></textarea>
     <div class="zbtns"><button id="scheck" type="button">Проверить</button><button id="sagain" type="button" style="background:#c9d6ea" hidden>Попробовать ещё раз</button><button id="snext" type="button" style="background:#c9d6ea">Дальше</button><button id="sfresh" type="button" style="background:rgba(255,255,255,.14);color:#fff;border:1px solid rgba(255,255,255,.3)">Новое предложение</button></div>
-    <p class="hint">Ctrl+Enter = проверить. Предложения взяты из примеров к словам этой вкладки, начиная со слов, которые пора повторить. Оценка от 0 до 10 за грамматику, орфографию и смысл. Предложения сохраняются: «Дальше» сначала показывает те, что пора повторить. После 10/10 предложение считается выученным, с ошибками оно вернётся через 1–3 дня (чем больше попыток, тем реже). «Новое предложение» берёт новое, даже если есть повторы.</p>
+    <p class="hint">Ctrl+Enter = проверить. ИИ составляет предложение уровня B2 или C1 и, если подходит по смыслу, использует слово из этой вкладки, которое пора повторить. Оценка от 0 до 10 за грамматику, орфографию и смысл. Предложения сохраняются: «Дальше» сначала показывает те, что пора повторить. После 10/10 предложение считается выученным, с ошибками оно вернётся через 1–3 дня (чем больше попыток, тем реже). «Новое предложение» составляет новое, даже если есть повторы.</p>
     <div id="sres"></div>
   </section>
   <section id="v-cards">
@@ -398,7 +401,7 @@ function setMode(m){
   if (view !== "set") return;
   for (const x of ["cards", "cloze", "satz"]) { $("m-" + x).setAttribute("aria-selected", m === x); $("v-" + x).hidden = m !== x; }
   if (m === "cloze") startCloze();
-  if (m === "satz") { if (!sCur || sSet !== setId) newSentence(); else $("sin").focus(); }
+  if (m === "satz") { engStatus(); if (!sCur || sSet !== setId) newSentence(); else $("sin").focus(); }
 }
 $("m-cards").addEventListener("click", () => setMode("cards"));
 $("m-cloze").addEventListener("click", () => setMode("cloze"));
@@ -461,26 +464,59 @@ function sStats(){
 const cardSentence = c => c.cz ? c.cz.s.replace("___", c.cz.a) : (c.ex || "").replace(/\s*\([^)]*[\u0400-\u04FF][^)]*\)\s*$/, "").split(" · ")[0];
 function pickWords(){
   const due = shuffle(cards.filter(isDue)), seen = shuffle(cards.filter(c => !isNew(c) && !isDue(c))), fresh = shuffle(cards.filter(isNew));
-  return due.concat(seen, fresh).filter(c => { const n = cardSentence(c).split(/\s+/).length; return n >= 5 && n <= 22; }).slice(0, 12);
+  return due.concat(seen, fresh).filter(c => c.t && c.w.split(" ").length <= 4).slice(0, 1);
 }
+/* ИИ: Cloudflare на сайте или Codex / Claude на ПК через очередь заданий */
+const seng = $("seng"); seng.value = ls.get("wk-seng", "cloudflare");
+const slev = $("slev"); slev.value = ls.get("wk-slev2", "C1"); slev.addEventListener("change", () => ls.set("wk-slev2", slev.value));
+const ENG = {cloudflare: "Cloudflare", codex: "Codex", claude: "Claude"};
+async function engStatus(){
+  const st = $("sengst");
+  if (seng.value === "cloudflare") { st.hidden = true; return; }
+  try {
+    const d = await (await fetch("/api/satz", {method: "POST", headers: {"content-type": "application/json"}, body: JSON.stringify({action: "status"})})).json();
+    st.hidden = false;
+    st.textContent = d.online ? "🟢 ПК на связи: задания возьмёт " + ENG[seng.value] + "." : "⚪ ПК сейчас не на связи. Если он не ответит за 20 секунд, проверит Cloudflare.";
+  } catch {}
+}
+seng.addEventListener("change", () => { ls.set("wk-seng", seng.value); engStatus(); });
+const sleep = ms => new Promise(r => setTimeout(r, ms));
+// POST to /api/satz; for PC engines wait for the job, falling back to Cloudflare when the PC is silent
+async function satzCall(body, label){
+  const post = async b => { const r = await fetch("/api/satz", {method: "POST", headers: {"content-type": "application/json"}, body: JSON.stringify(b)});
+    if (r.status === 401) { showLogin(); throw new Error("auth"); } const d = await r.json(); if (!r.ok) throw new Error(d.error || r.status); return d; };
+  const d = await post({...body, engine: seng.value});
+  if (!d.job) return d;
+  const t0 = Date.now();
+  while (Date.now() - t0 < 180000) {
+    await sleep(2000);
+    const j = await post({action: "job", job: d.job});
+    if (j.status === "done") return j.result;
+    if (j.status === "error") throw new Error(j.error);
+    if (j.status === "pending" && Date.now() - t0 > 20000) {
+      label("ПК не отвечает, проверяет Cloudflare");
+      const f = await post({action: "fallback", job: d.job});
+      if (f.status === "done") { if (!f.result) throw new Error(f.error); return f.result; }
+    }
+    label(j.status === "taken" ? ENG[d.engine] + " думает" : "Жду ПК");
+  }
+  throw new Error("timeout");
+}
+const dots = (box, text) => { box.innerHTML = '<span class="dots">' + esc(text) + '</span>'; };
 async function newSentence(fresh){
   if (sBusy || !setId) return;
   const skip = sCur && sCur.id;
   sBusy = true; sSet = setId; sStats();
   $("sres").innerHTML = ""; $("sin").value = ""; $("swords").textContent = ""; $("sagain").hidden = true;
-  $("sru").innerHTML = '<span class="dots">Готовлю предложение</span>';
+  $("sru").innerHTML = '<span class="dots">Составляю предложение</span>';
   const words = pickWords();
   try {
-    const r = await fetch("/api/satz", {method: "POST", headers: {"content-type": "application/json"},
-      body: JSON.stringify({action: "next", set: setId, today: today(), fresh: !!fresh, skip,
-        cands: words.map(w => ({de: cardSentence(w), w: (w.art ? w.art + " " : "") + w.w}))})});
-    if (r.status === 401) return showLogin();
-    const d = await r.json();
-    if (!r.ok) throw new Error(d.error);
+    const d = await satzCall({action: "next", set: setId, today: today(), fresh: !!fresh, skip, level: slev.value,
+        words: words.map(w => (w.art ? w.art + " " : "") + w.w + " (" + w.t.split(";")[0] + ")")}, t => dots($("sru"), t));
     sCur = d; sCnt = {open: d.open, done: d.done}; sStats();
     $("sru").textContent = d.ru;
     $("swords").textContent = d.repeat ? "🔁 Повтор · попыток: " + d.tries + (d.best != null ? " · лучшая оценка: " + d.best : "")
-      : "🆕 Новое" + (d.words.length ? " · слово: " + d.words.join(", ") : "");
+      : "🆕 Новое · составил " + (ENG[d.engine] || "ИИ");
     $("sin").focus();
   } catch (e) { sCur = null; $("sru").textContent = "Не получилось придумать предложение, нажми «Новое предложение» ещё раз."; }
   finally { sBusy = false; }
@@ -491,11 +527,8 @@ async function checkSentence(){
   sBusy = true; $("scheck").disabled = true;
   $("sres").innerHTML = '<div class="card empty"><span class="dots">Проверяю</span></div>';
   try {
-    const r = await fetch("/api/satz", {method: "POST", headers: {"content-type": "application/json"},
-      body: JSON.stringify({action: "check", id: sCur.id, today: today(), answer: ans})});
-    if (r.status === 401) return showLogin();
-    const d = await r.json();
-    if (!r.ok) throw new Error(d.error);
+    const d = await satzCall({action: "check", id: sCur.id, today: today(), answer: ans},
+      t => { $("sres").innerHTML = '<div class="card empty"><span class="dots">' + esc(t) + '</span></div>'; });
     const n = d.note, cls = n >= 8 ? "g" : n >= 5 ? "m" : "b";
     $("sres").innerHTML = '<div class="card"><p class="score ' + cls + '">' + n + '<span style="font-size:20px;color:var(--mute)"> / 10</span></p>' +
       (d.kommentar ? '<p style="margin:8px 0 0">' + esc(d.kommentar) + '</p>' : '') +
@@ -503,7 +536,7 @@ async function checkSentence(){
         : '<p style="color:#1b7f4b;margin:8px 0 0">Ошибок нет.</p>') +
       (d.fehler.length && d.korrigiert ? '<p class="pl" style="margin-top:10px">Исправлено:</p><p class="ex">' + esc(d.korrigiert) + '</p>' : '') +
       (d.alternative ? '<p class="pl" style="margin-top:10px">Естественный вариант:</p><p class="ex">' + esc(d.alternative) + '</p>' : '') +
-      '<p class="pl" style="margin-top:12px">' + (d.done ? "✅ Выучено, больше не появится." : "🔁 Вернётся " + fmtDay(d.due) + ".") + '</p></div>';
+      '<p class="pl" style="margin-top:12px">' + (d.engine ? "Проверил: " + ENG[d.engine] + " · " : "") + (d.done ? "✅ Выучено, больше не появится." : "🔁 Вернётся " + fmtDay(d.due) + ".") + '</p></div>';
     const st = ls.get(sKey(), {n: 0, sum: 0}); st.n++; st.sum += n; ls.set(sKey(), st);
     if (sCnt && d.done) { sCnt.open--; sCnt.done++; }
     sStats(); sCur.tries = d.tries; $("sagain").hidden = d.done;

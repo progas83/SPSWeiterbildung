@@ -37,6 +37,7 @@ export async function onRequest({request, env, next}) {
     return out;
   }
   if (path === "/api/login" || path === "/favicon.ico") return next();
+  if (path === "/api/worker") return next(); // PC worker: own token check in api/worker.js
   if (await isAuthed(request, env)) {
     const res = await next();
     const out = new Response(res.body, res);
