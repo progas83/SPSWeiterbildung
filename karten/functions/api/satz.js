@@ -1,11 +1,10 @@
-// Sentence translation RU -> DE. Sentences are stored in D1 table `satz` and repeated
-// until translated with 10/10, so new ones are generated only when nothing is due.
-// POST {action:"next", set, level, today, words:["der Termin (встреча)", ...]}
+// Sentence translation RU -> DE. Sentences come from the example sentences of the cards, are
+// translated into Russian once, stored in D1 table `satz` and repeated until translated with 10/10.
+// POST {action:"next", set, today, cands:[{de, w}, ...], fresh?, skip?}
 //   -> {id, ru, de, words, tries, best, repeat, open, done}
 // POST {action:"check", id, today, answer} -> {note, korrigiert, fehler[], alternative, kommentar, due, done}
 import { aiJSON, json } from "../../lib/words.js";
 
-const LEVELS = ["A2", "B1", "B2"];
 const SET = /^[a-z0-9-]{1,40}$/, DAY = /^\d{4}-\d{2}-\d{2}$/, ID = /^[a-f0-9]{12}$/;
 const addDays = (d, n) => new Date(Date.parse(d + "T12:00:00Z") + n * 864e5).toISOString().slice(0, 10);
 // interval after a translation that is not yet perfect
@@ -15,10 +14,6 @@ async function counts(db, set) {
   return { open: r.open || 0, done: r.done || 0 };
 }
 const str = (v, n) => String(v ?? "").trim().slice(0, n);
-const TOPICS = ["Arbeit als SPS-Techniker in einer Fabrik", "Weiterbildungskurs und Prüfung", "Werkstatt und Wartung",
-  "Einkaufen und Behörden", "Wohnung und Nachbarn", "Freizeit und Familie", "Arzt und Gesundheit", "Verkehr und Bahn",
-  "Gespräch mit Kollegen", "Telefonat oder E-Mail"];
-
 export async function onRequestPost({ request, env }) {
   let b;
   try { b = await request.json(); } catch { return json({ error: "json" }, 400); }
@@ -33,21 +28,27 @@ export async function onRequestPost({ request, env }) {
       if (old) return json({ id: old.id, ru: old.ru, de: old.de, words: JSON.parse(old.words || "[]"), tries: old.tries,
         best: old.best, repeat: true, ...(await counts(env.DB, set)) });
     }
-    const level = LEVELS.includes(b.level) ? b.level : "B1";
-    const words = (Array.isArray(b.words) ? b.words : []).map((w) => str(w, 120)).filter(Boolean).slice(0, 3);
-    const topic = TOPICS[Math.floor(Math.random() * TOPICS.length)];
-    const prompt = `Erstelle EINEN russischen Satz zum Übersetzen ins Deutsche für einen Lernenden auf Niveau ${level}, der in Deutschland lebt und als SPS-Techniker arbeitet.
-Thema: ${topic}. 8–18 Wörter.
-Der Satz MUSS sinnvoll, logisch und praktisch nützlich sein: etwas, das man im echten Leben genau so sagen oder schreiben würde (am Arbeitsplatz, beim Arzt, beim Amt, mit Nachbarn, am Telefon usw.). Keine absurden, künstlichen oder zusammenhanglosen Kombinationen, keine Lehrbuch-Floskeln. Ein Satz = EIN zusammenhängender Gedanke; verknüpfe keine zwei voneinander unabhängigen Ereignisse mit "und"/"aber".
-${words.length ? "Benutze in der deutschen Übersetzung diese Wörter, aber NUR wenn sie natürlich in eine realistische Situation passen; ein unpassendes Wort lieber weglassen (Bedeutung in Klammern): " + words.join("; ") + "." : ""}
-Antworte NUR mit JSON: {"situation": "kurz: wer sagt das wem und wann (Deutsch)", "ru": "russischer Satz", "de": "eine korrekte, natürliche deutsche Musterübersetzung", "woerter": ["tatsächlich benutzte Zielwörter"]}`;
-    const r = await aiJSON(env, "Du bist Deutschlehrer für russischsprachige Erwachsene. Antworte nur mit JSON.", prompt, 1200);
-    if (r.error || !r.data.ru || !/[\u0400-\u04FF]/.test(r.data.ru)) return json({ error: r.error || "bad answer" }, 502);
-    const item = { ru: str(r.data.ru, 400), de: str(r.data.de, 400), words: (Array.isArray(r.data.woerter) ? r.data.woerter : []).map((w) => str(w, 60)).slice(0, 5) };
+    // New sentence: a ready example sentence from the cards (natural German, written for the word),
+    // translated once into Russian and stored. The model never composes sentences itself.
+    const cands = (Array.isArray(b.cands) ? b.cands : []).slice(0, 12)
+      .map((c) => ({ de: str(c && c.de, 300), w: str(c && c.w, 120) })).filter((c) => c.de.split(/\s+/).length >= 4);
+    if (!cands.length) return json({ error: "no sentences" }, 404);
+    const { results: seen } = await env.DB.prepare(
+      `SELECT de FROM satz WHERE set_id = ? AND de IN (${cands.map(() => "?").join(",")})`).bind(set, ...cands.map((c) => c.de)).all();
+    const pick = cands.find((c) => !seen.some((x) => x.de === c.de));
+    if (!pick) return json({ error: "all used" }, 409);
+    const r = await aiJSON(env, "Du bist ein professioneller Übersetzer Deutsch → Russisch. Antworte nur mit JSON.",
+`Übersetze diesen deutschen Satz ins Russische: natürlich, wie ein Muttersprachler es sagen würde, inhaltlich genau, ohne Zusätze.
+Satz: "${pick.de}"
+Antworte NUR mit JSON: {"ru": "russische Übersetzung"}`, 800);
+    const ru = r.data && str(r.data.ru, 400);
+    if (r.error || !ru || !/[\u0400-\u04FF]/.test(ru) || /[A-Za-zÄÖÜäöüß]{3,}/.test(ru.replace(/\b(SPS|PDF|USB|LED|CPU|HMI|IT|GmbH|E-Mail|WLAN)\b/g, "")))
+      return json({ error: r.error || "bad translation" }, 502);
     const id = [...crypto.getRandomValues(new Uint8Array(6))].map((x) => x.toString(16).padStart(2, "0")).join("");
+    const words = pick.w ? [pick.w] : [];
     await env.DB.prepare("INSERT INTO satz (id, set_id, level, ru, de, words, created, due) VALUES (?, ?, ?, ?, ?, ?, ?, ?)")
-      .bind(id, set, level, item.ru, item.de, JSON.stringify(item.words), Date.now(), today).run();
-    return json({ id, ...item, tries: 0, best: null, repeat: false, ...(await counts(env.DB, set)) });
+      .bind(id, set, "card", ru, pick.de, JSON.stringify(words), Date.now(), today).run();
+    return json({ id, ru, de: pick.de, words, tries: 0, best: null, repeat: false, ...(await counts(env.DB, set)) });
   }
   if (b.action === "check") {
     if (!ID.test(b.id || "")) return json({ error: "id" }, 400);

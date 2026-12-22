@@ -110,12 +110,11 @@ button:focus-visible,a:focus-visible{outline:3px solid #fff;outline-offset:2px}
     <p class="hint">+1 точное слово · +0,5 правильное слово с ошибкой · 0 другое подходящее слово · −1 неверно. Enter = проверить / дальше.</p>
   </section>
   <section id="v-satz" hidden>
-    <div class="bar"><span id="sstat">Перевод предложений RU → DE</span>
-      <label for="slev">Уровень <select id="slev"><option>A2</option><option selected>B1</option><option>B2</option></select></label></div>
+    <div class="bar"><span id="sstat">Перевод предложений RU → DE</span></div>
     <div class="card" id="sbox"><p class="tr" id="sru">Нажми «Новое предложение».</p><p class="pl" id="swords"></p></div>
     <textarea id="sin" rows="3" placeholder="Dein Satz auf Deutsch…" aria-label="Твой перевод" autocapitalize="sentences" spellcheck="false"></textarea>
     <div class="zbtns"><button id="scheck" type="button">Проверить</button><button id="sagain" type="button" style="background:#c9d6ea" hidden>Попробовать ещё раз</button><button id="snext" type="button" style="background:#c9d6ea">Дальше</button><button id="sfresh" type="button" style="background:rgba(255,255,255,.14);color:#fff;border:1px solid rgba(255,255,255,.3)">Новое предложение</button></div>
-    <p class="hint">Ctrl+Enter = проверить. Оценка от 0 до 10 за грамматику, орфографию и смысл. Предложения сохраняются: «Дальше» сначала показывает те, что пора повторить. После 10/10 предложение считается выученным, с ошибками оно вернётся через 1–3 дня (чем больше попыток, тем реже). «Новое предложение» придумывает свежее, даже если есть повторы.</p>
+    <p class="hint">Ctrl+Enter = проверить. Предложения взяты из примеров к словам этой вкладки, начиная со слов, которые пора повторить. Оценка от 0 до 10 за грамматику, орфографию и смысл. Предложения сохраняются: «Дальше» сначала показывает те, что пора повторить. После 10/10 предложение считается выученным, с ошибками оно вернётся через 1–3 дня (чем больше попыток, тем реже). «Новое предложение» берёт новое, даже если есть повторы.</p>
     <div id="sres"></div>
   </section>
   <section id="v-cards">
@@ -452,8 +451,6 @@ addEventListener("keydown", e => { if (view === "set" && mode === "cloze" && e.k
 /* ---------- перевод предложений RU → DE (Workers AI) ---------- */
 let sCur = null, sSet = null, sBusy = false;
 const sKey = () => "wk-satz-" + setId;
-$("slev").value = ls.get("wk-slev", "B1");
-$("slev").addEventListener("change", () => { ls.set("wk-slev", $("slev").value); });
 let sCnt = null;
 function sStats(){
   const st = ls.get(sKey(), {n: 0, sum: 0}), parts = [];
@@ -461,28 +458,29 @@ function sStats(){
   if (st.n) parts.push("средняя оценка " + (st.sum / st.n).toFixed(1).replace(".", ","));
   $("sstat").textContent = parts.length ? "Предложения: " + parts.join(" · ") : "Перевод предложений RU → DE";
 }
+const cardSentence = c => c.cz ? c.cz.s.replace("___", c.cz.a) : (c.ex || "").replace(/\s*\([^)]*[\u0400-\u04FF][^)]*\)\s*$/, "").split(" · ")[0];
 function pickWords(){
   const due = shuffle(cards.filter(isDue)), seen = shuffle(cards.filter(c => !isNew(c) && !isDue(c))), fresh = shuffle(cards.filter(isNew));
-  return due.concat(seen, fresh).filter(c => c.t && c.w.split(" ").length <= 4).slice(0, 1);
+  return due.concat(seen, fresh).filter(c => { const n = cardSentence(c).split(/\s+/).length; return n >= 5 && n <= 22; }).slice(0, 12);
 }
 async function newSentence(fresh){
   if (sBusy || !setId) return;
   const skip = sCur && sCur.id;
   sBusy = true; sSet = setId; sStats();
   $("sres").innerHTML = ""; $("sin").value = ""; $("swords").textContent = ""; $("sagain").hidden = true;
-  $("sru").innerHTML = '<span class="dots">Ищу предложение</span>';
+  $("sru").innerHTML = '<span class="dots">Готовлю предложение</span>';
   const words = pickWords();
   try {
     const r = await fetch("/api/satz", {method: "POST", headers: {"content-type": "application/json"},
-      body: JSON.stringify({action: "next", set: setId, today: today(), level: $("slev").value, fresh: !!fresh, skip,
-        words: words.map(w => (w.art ? w.art + " " : "") + w.w + " (" + w.t.split(";")[0] + ")")})});
+      body: JSON.stringify({action: "next", set: setId, today: today(), fresh: !!fresh, skip,
+        cands: words.map(w => ({de: cardSentence(w), w: (w.art ? w.art + " " : "") + w.w}))})});
     if (r.status === 401) return showLogin();
     const d = await r.json();
     if (!r.ok) throw new Error(d.error);
     sCur = d; sCnt = {open: d.open, done: d.done}; sStats();
     $("sru").textContent = d.ru;
     $("swords").textContent = d.repeat ? "🔁 Повтор · попыток: " + d.tries + (d.best != null ? " · лучшая оценка: " + d.best : "")
-      : "🆕 Новое" + (words.length ? " · слова из словаря: " + words.map(w => (w.art ? w.art + " " : "") + w.w).join(", ") : "");
+      : "🆕 Новое" + (d.words.length ? " · слово: " + d.words.join(", ") : "");
     $("sin").focus();
   } catch (e) { sCur = null; $("sru").textContent = "Не получилось придумать предложение, нажми «Новое предложение» ещё раз."; }
   finally { sBusy = false; }
